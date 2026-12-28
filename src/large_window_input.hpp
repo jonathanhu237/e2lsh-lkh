@@ -1,5 +1,5 @@
 #pragma once
-// Windows benchmark reader. Mapping one large file at once can make the OS
+// Benchmark reader. On Windows, mapping one large file at once can make the OS
 // charge already-consumed input to the working set. Keep a bounded ring of
 // views instead, with random access for QT's historical representatives.
 #include "quadtree_compare.hpp"
@@ -7,6 +7,7 @@
 #include <memory>
 
 class LargeB {
+#if defined(_WIN32)
   struct Close {
     void operator()(void* p) const {
       if (p && p != INVALID_HANDLE_VALUE) CloseHandle(p);
@@ -14,14 +15,21 @@ class LargeB {
   };
   using Handle = std::unique_ptr<void, Close>;
   Handle file_, map_;
+#else
+  int fd_ = -1;
+#endif
   struct View {
     const unsigned char* data = nullptr;
-    size_t block = SIZE_MAX;
+    size_t block = SIZE_MAX, length = 0;
     View() = default;
     View(const View&) = delete;
     View& operator=(const View&) = delete;
     void reset() {
+#if defined(_WIN32)
       if (data) UnmapViewOfFile(data);
+#else
+      if (data) munmap(const_cast<unsigned char*>(data), length);
+#endif
       data = nullptr;
       block = SIZE_MAX;
     }
@@ -45,8 +53,14 @@ class LargeB {
       const size_t start = b * bytes;
       // A row can cross a block boundary.
       const size_t length = std::min(bytes + d * sizeof(float), size_ - start);
+#if defined(_WIN32)
       v.data = static_cast<const unsigned char*>(
           MapViewOfFile(map_.get(), FILE_MAP_READ, DWORD(start >> 32), DWORD(start), length));
+#else
+      void* p = mmap(nullptr, length, PROT_READ, MAP_SHARED, fd_, off_t(start));
+      v.data = p == MAP_FAILED ? nullptr : static_cast<const unsigned char*>(p);
+#endif
+      v.length = length;
       if (!v.data) throw std::runtime_error("B view mapping failed");
       v.block = b;
     }
@@ -63,23 +77,38 @@ class LargeB {
  public:
   size_t n = 0, d = 0;
   explicit LargeB(const std::string& path) : views_(slots) {
+    uint64_t shape[2];
+#if defined(_WIN32)
     file_.reset(CreateFileA(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                             FILE_ATTRIBUTE_NORMAL, nullptr));
     DWORD got = 0;
-    uint64_t shape[2];
     LARGE_INTEGER sz;
     if (file_.get() == INVALID_HANDLE_VALUE || !GetFileSizeEx(file_.get(), &sz) ||
         !ReadFile(file_.get(), shape, 16, &got, nullptr) || got != 16)
       throw std::runtime_error("cannot read " + path);
+    size_ = size_t(sz.QuadPart);
+#else
+    struct stat info;
+    fd_ = open(path.c_str(), O_RDONLY);
+    if (fd_ < 0 || fstat(fd_, &info) || read(fd_, shape, 16) != 16)
+      throw std::runtime_error("cannot read " + path);
+    size_ = size_t(info.st_size);
+#endif
     n = shape[0];
     d = shape[1];
-    size_ = size_t(sz.QuadPart);
     if (!n || n > 1'000'000 || d != DIM || size_ != 16 + n * d * 4)
       throw std::runtime_error("invalid B data");
     table_.assign(1 + size_ / bytes, -1);
+#if defined(_WIN32)
     map_.reset(CreateFileMappingW(file_.get(), nullptr, PAGE_READONLY, 0, 0, nullptr));
     if (!map_) throw std::runtime_error("cannot map B input");
+#endif
   }
+#if !defined(_WIN32)
+  ~LargeB() {
+    if (fd_ >= 0) close(fd_);
+  }
+#endif
   void clear_cache() {
     for (auto& v : views_) v.reset();
     std::fill(table_.begin(), table_.end(), -1);

@@ -29,6 +29,7 @@ def arguments():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case", choices=CASES, default="out")
     parser.add_argument("--datasets", nargs="+", choices=DATA)
+    parser.add_argument("--tag", default="", help="suffix of the output folder")
     parser.add_argument("--budgets", nargs="+", metavar="LIST",
                         help="one comma-separated list or dataset-specific lists such as text=60,150")
     args = parser.parse_args()
@@ -54,7 +55,7 @@ def arguments():
             parser.error("budgets must be strictly increasing integers from 1 to 2147483647")
         for ds in ([name] if sep else datasets):
             budgets[ds] = levels
-    return args.case, budgets
+    return args.case, budgets, args.tag
 
 
 def exact_values(ds, case, cache):
@@ -100,10 +101,10 @@ def measure(tmp, ds, case, budget, exact):
 
 
 def main():
-    case, budgets = arguments()
+    case, budgets, tag = arguments()
     cache = read_rows(ROOT / "results" / "queries.csv", QUERY_FIELDS)
     truth = {ds: exact_values(ds, case, cache) for ds in budgets}
-    out = ROOT / "runs" / "accuracy_time" / case
+    out = ROOT / "runs" / "accuracy_time" / (f"{case}-{tag}" if tag else case)
     out.mkdir(parents=True, exist_ok=True)
     queries, timings, points = [], [], []
     total = sum(map(len, budgets.values())) * len(SEEDS) * len(METHODS)

@@ -8,7 +8,9 @@
 #include <cstdlib>
 #include <limits>
 #include <new>
+#if defined(_WIN32)
 #include <malloc.h>
+#endif
 
 #if defined(__AVX2__) || defined(__AVX512F__)
 #include <immintrin.h>
@@ -163,13 +165,22 @@ struct AlignedAlloc {
   T* allocate(std::size_t n) {
     if (n > static_cast<std::size_t>(-1) / sizeof(T)) throw std::bad_alloc();
     const std::size_t bytes = n * sizeof(T);
+#if defined(_WIN32)
     void* p = _aligned_malloc(bytes == 0 ? Align : bytes, Align);
+#else
+    // std::aligned_alloc requires a multiple of the alignment.
+    void* p = std::aligned_alloc(Align, bytes == 0 ? Align : (bytes + Align - 1) / Align * Align);
+#endif
     if (!p) throw std::bad_alloc();
     return static_cast<T*>(p);
   }
 
   void deallocate(T* p, std::size_t) noexcept {
+#if defined(_WIN32)
     _aligned_free(p);
+#else
+    std::free(p);
+#endif
   }
 };
 

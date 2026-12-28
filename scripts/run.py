@@ -20,6 +20,11 @@ class MemoryCounters(ctypes.Structure):
 
 
 def execute(cmd):
+    if os.name != "nt":
+        # The benchmark reports its own peak (VmHWM), which excludes this parent process.
+        env = dict(os.environ, OMP_NUM_THREADS="1", OMP_DYNAMIC="FALSE")
+        subprocess.run(list(map(str, cmd)), cwd=ROOT, env=env, check=True)
+        return None
     # The process handle retains the Windows peak after exit, including short runs.
     get_memory = ctypes.WinDLL("psapi", use_last_error=True).GetProcessMemoryInfo
     get_memory.argtypes = [ctypes.c_void_p, ctypes.POINTER(MemoryCounters), ctypes.c_uint32]
@@ -54,7 +59,7 @@ def command(ds, case, method, seed, *, budget=None):
             args.append("--dual-dynamic")
     if method != "brute":
         args += ["--T", default_budget if budget is None else budget, "--seed", seed]
-    return [ROOT / "build" / (exe + ".exe"), *args]
+    return [ROOT / "build" / (exe + (".exe" if os.name == "nt" else "")), *args]
 
 
 def trial(tmp, ds, case, method, seed, paired=False, *, budget=None, extra_a=None):
@@ -81,7 +86,10 @@ def trial(tmp, ds, case, method, seed, paired=False, *, budget=None, extra_a=Non
         stats.unlink()
         if stats_row["update_ops"] != ops or stats_row["queries"] != len(steps):
             raise ValueError(f"Wrong update or query count for {args}")
-        measurements = dict(ds=ds, case=case, method=method, seed=seed, peak_mib=peak, **stats_row)
+        stats_row.pop("depth")
+        reported = stats_row.pop("peak_mib")
+        measurements = dict(ds=ds, case=case, method=method, seed=seed,
+                            peak_mib=reported if peak is None else peak, **stats_row)
     return rows, measurements
 
 

@@ -23,6 +23,7 @@ inline double elapsed_ms(Clock::time_point start) {
 struct Timing {
   double init_ms = 0, update_ms_total = 0, query_ms_total = 0;
   size_t update_ops = 0, queries = 0;
+  int depth = 0;  // coarsest layer index, zero for the baselines without a hierarchy
 
   void save(const std::string& path) const {
     std::ofstream f(path);
@@ -30,7 +31,7 @@ struct Timing {
     f << std::setprecision(17) << "{\n  \"init_ms\": " << init_ms
       << ",\n  \"update_ms_total\": " << update_ms_total << ",\n  \"update_ops\": " << update_ops
       << ",\n  \"query_ms_total\": " << query_ms_total << ",\n  \"queries\": " << queries
-      << "\n}\n";
+      << ",\n  \"depth\": " << depth << ",\n  \"peak_mib\": " << e2lsh::os::peak_mib() << "\n}\n";
     f.close();
   }
 };
@@ -39,8 +40,10 @@ struct Options {
   std::string dir, a_name, extra_a, mode, out, timing;
   size_t window = 0, interval = 0;
   int budget = 0;
+  int projections = 0;  // K, or zero for ceil(ln(2n))
   unsigned seed = 0;
   bool dual = false, pin_outlier = false, paired_sampling = false;
+  bool diameter_depth = false;  // depth rule of the first version
 };
 
 inline Options parse(int argc, char** argv) {
@@ -53,6 +56,10 @@ inline Options parse(int argc, char** argv) {
     }
     if (flag == "--paired-sampling") {
       o.paired_sampling = true;
+      continue;
+    }
+    if (flag == "--diameter-depth") {
+      o.diameter_depth = true;
       continue;
     }
     if (++i == argc) throw std::invalid_argument("missing value for " + flag);
@@ -73,6 +80,8 @@ inline Options parse(int argc, char** argv) {
       o.seed = cli::positive(flag, value);
     else if (flag == "--T")
       o.budget = cli::positive(flag, value);
+    else if (flag == "--projections")
+      o.projections = cli::positive(flag, value);
     else if (flag == "--out")
       o.out = value;
     else if (flag == "--timing-out")
@@ -93,6 +102,8 @@ inline Options parse(int argc, char** argv) {
   if (!o.extra_a.empty() && (o.dual || o.paired_sampling ||
       (o.mode != "e2" && o.mode != "qt") || o.a_name.find("with_outlier") != std::string::npos))
     throw std::invalid_argument("--extra-a requires an unaugmented static A and mode e2 or qt");
+  if ((o.projections || o.diameter_depth) && o.mode != "e2")
+    throw std::invalid_argument("--projections and --diameter-depth require mode e2");
   if (o.mode == "exact" && (o.budget || o.seed))
     throw std::invalid_argument("exact runs take no sampling arguments");
   if (o.mode != "exact" && (!o.budget || o.seed < 1 || o.seed > 5))

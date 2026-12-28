@@ -181,13 +181,14 @@ class CompressedChamferEstimator {
 
   static constexpr double rho = 1e-4;
   const int dim_, K_;
+  const bool diameter_depth_;  // stop at Delta_L >= 2R instead of K Delta_L >= R_A + R_B
   const size_t capacity_;
   const StaticRows borrowed_a_;
   double radius_a_ = 0, radius_b_ = 0;
   std::vector<double> anchor_, projections_, shifts_;
   std::vector<double> deltas_{rho, 2.0 * rho};
   std::vector<int64_t> h0_;
-  std::mt19937_64 layer_rng_, iid_rng_;
+  std::mt19937_64 layer_rng_, iid_rng_, replace_rng_;
   ExactWindow nn_window_;
   DistanceBatch batch_;
   IidQuery iid_query_;
@@ -284,15 +285,17 @@ class CompressedChamferEstimator {
     return true;
   }
 
-  // Within a randomized parent, each projection has only two children.
-  // For children of the root, compare all coordinates after a matching hash.
+  // Within a randomized parent, each projection has only two children, so up to 64
+  // projections give an exact label. With more projections the bits wrap around, and
+  // the label is only a hash. Lookups at the root or with a hash label therefore
+  // compare all coordinates after a match.
   uint64_t edgeLabel(const Node* parent, const std::vector<int64_t>& h) const {
     const int i = parent->level - 1;
     uint64_t label = 0;
     if (parent != &root_) {
       const auto& off = offsets_[i];
       for (int j = 0; j < K_; ++j)
-        label = (label << 1) | (((static_cast<uint64_t>(h[j]) + off[j]) >> i) & 1);
+        label = ((label << 1) | (label >> 63)) ^ (((static_cast<uint64_t>(h[j]) + off[j]) >> i) & 1);
     } else {
       for (int j = 0; j < K_; ++j) {
         const uint64_t v = static_cast<uint64_t>(prefix(h[j], j, i));
@@ -303,7 +306,7 @@ class CompressedChamferEstimator {
   }
 
   Node* findChild(const Node* p, const std::vector<int64_t>& h, uint64_t label) const {
-    const bool unique = p != &root_;
+    const bool unique = p != &root_ && K_ <= 64;
     if (p->branches) {
       auto range = p->branches->equal_range(label);
       for (auto it = range.first; it != range.second; ++it)
@@ -644,8 +647,10 @@ class CompressedChamferEstimator {
   // Static rows are immutable and must outlive this index.
   using StaticA = StaticRows;
 
-  CompressedChamferEstimator(int dim, size_t n, uint32_t seed, StaticA view)
-      : layers_(2), geometry_(seed), dim_(dim), K_(projectionCount(n)),
+  CompressedChamferEstimator(int dim, size_t n, uint32_t seed, StaticA view, int projections = 0,
+                             bool diameter_depth = false)
+      : layers_(2), geometry_(seed), dim_(dim), K_(projections ? projections : projectionCount(n)),
+        diameter_depth_(diameter_depth),
         capacity_(n + 1), borrowed_a_(view), h0_(K_) {
     if (dim <= 0 || ((view.rows != nullptr) != (view.count != 0)) || view.count > n)
       throw std::invalid_argument("invalid dimension or static A view");
@@ -662,6 +667,8 @@ class CompressedChamferEstimator {
     std::seed_seq iid_seed{seed, 4u, 2027u};
     layer_rng_.seed(layer_seed);
     iid_rng_.seed(iid_seed);
+    std::seed_seq replace_seed{seed, 7u, 2027u};
+    replace_rng_.seed(replace_seed);
     offsets_.emplace_back(K_, 0);
     root_.level = 1;
     root_.children = std::make_unique<Group>();
@@ -683,6 +690,14 @@ class CompressedChamferEstimator {
 
   size_t sizeA() const { return a_live_; }
   size_t sizeB() const { return nn_window_.size(); }
+  int depth() const { return root_.level; }
+  int nonemptyLayers() const {
+    int s = 0;
+    for (const auto& layer : layers_) s += layer.total() > 0;
+    return s;
+  }
+  size_t layerDistances() const { return batch_.distinct(); }
+  size_t importanceDistances() const { return iid_query_.distinct(); }
   void reserveNNWindow(size_t rows) { nn_window_.reserve(rows, dim_); }
 
   bool validateStrataInvariant() const {
@@ -694,6 +709,7 @@ class CompressedChamferEstimator {
   }
 
   bool terminalCoversRadiusSum() const {
+    if (diameter_depth_) return deltas_.back() >= 2 * std::max(radius_a_, radius_b_);
     return K_ * deltas_.back() >= radius_a_ + radius_b_;
   }
 
@@ -741,7 +757,10 @@ class CompressedChamferEstimator {
     prune(leaf);
   }
 
-  double queryStratified(int budget) {
+  // With exact_sums, a layer no larger than its quota is summed exactly.
+  // Otherwise every layer is sampled with replacement, on a separate stream.
+  double queryStratified(int budget, bool exact_sums = true) {
+    auto& rng = exact_sums ? layer_rng_ : replace_rng_;
     if (!a_live_) return 0.0;
     if (nn_window_.empty()) return std::numeric_limits<double>::infinity();
     std::vector<double> masses(layers_.size());
@@ -753,12 +772,12 @@ class CompressedChamferEstimator {
     for (size_t i = 0; i < layers_.size(); ++i) {
       const int n = layers_[i].total(), t = quotas[i];
       if (!t) continue;
-      draws += std::min(n, t);
-      if (t >= n) {
+      draws += exact_sums ? std::min(n, t) : t;
+      if (exact_sums && t >= n) {
         for (int j = 0; j < n; ++j) batch_.add(byRank(i, j));
       } else {
         std::uniform_int_distribution<int> rank(0, n - 1);
-        for (int j = 0; j < t; ++j) batch_.add(byRank(i, rank(layer_rng_)));
+        for (int j = 0; j < t; ++j) batch_.add(byRank(i, rank(rng)));
       }
     }
     if (!draws) return 0.0;
@@ -769,7 +788,7 @@ class CompressedChamferEstimator {
     size_t draw = 0;
     double estimate = 0;
     for (size_t i = 0; i < layers_.size(); ++i) {
-      const int n = layers_[i].total(), t = std::min(n, quotas[i]);
+      const int n = layers_[i].total(), t = exact_sums ? std::min(n, quotas[i]) : quotas[i];
       if (!t) continue;
       double sum = 0;
       for (int j = 0; j < t; ++j) sum += batch_.distance(draw++);

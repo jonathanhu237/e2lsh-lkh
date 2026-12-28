@@ -106,6 +106,8 @@ class DistanceBatch {
   }
 
   double distance(size_t draw) const { return distances_[draws_[draw]]; }
+  // Exact distances computed for this query: repeated draws share one.
+  size_t distinct() const { return ids_.size(); }
 
  private:
   std::vector<int> slots_, draws_;
@@ -139,6 +141,8 @@ class IidQuery {
       sum += batch_.distance(i) * weights_[i];
     return sum / static_cast<double>(budget_);
   }
+
+  size_t distinct() const { return batch_.distinct(); }
 
  private:
   DistanceBatch batch_;

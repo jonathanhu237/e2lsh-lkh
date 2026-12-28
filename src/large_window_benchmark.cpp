@@ -23,7 +23,8 @@ void run(const large_window::Options& c) {
   if (!expected) throw std::invalid_argument("no scheduled query");
   std::ofstream out(c.out);
   out.exceptions(std::ios::badbit | std::ios::failbit);
-  out << "step,estimate,query_ms\n" << std::setprecision(17);
+  out << "step,estimate,query_ms,distances\n" << std::setprecision(17);
+  int qt_depth = 0;
 
   // Match static-A input availability in the first-window experiments.
   volatile float touch = 0;
@@ -49,8 +50,8 @@ void run(const large_window::Options& c) {
     excluded_ms = elapsed_ms(scan_start);
     if (!std::isfinite(diameter) || diameter <= rho)
       throw std::runtime_error("invalid QT diameter");
-    const int depth = calculate_quadtree_depth(diameter / rho);
-    qt = std::make_unique<QuadTree>(DIM, 2 * diameter, depth);
+    qt_depth = calculate_quadtree_depth(diameter / rho);
+    qt = std::make_unique<QuadTree>(DIM, 2 * diameter, qt_depth);
     b.bind(*qt, a);
     qt->build_from_bound();
     const auto reset_start = Clock::now();
@@ -104,7 +105,8 @@ void run(const large_window::Options& c) {
                                                             qt_window.data(), DIM, window);
     const double ms = elapsed_ms(query_start);
     if (!std::isfinite(estimate) || estimate < 0) throw std::logic_error("invalid estimate");
-    out << s << ',' << estimate << ',' << ms << '\n';
+    out << s << ',' << estimate << ',' << ms << ','
+        << (e2 ? e2->layerDistances() : qt_batch.distinct()) << '\n';
     ++timing.queries;
     timing.query_ms_total += ms;
   }
@@ -112,6 +114,7 @@ void run(const large_window::Options& c) {
   if (timing.queries != expected || timing.init_ms <= 0 || timing.update_ms_total <= 0 ||
       timing.query_ms_total <= 0)
     throw std::logic_error("invalid query count or timing");
+  timing.depth = e2 ? e2->depth() : qt_depth;
   timing.save(c.timing);
 }
 }  // namespace

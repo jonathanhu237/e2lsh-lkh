@@ -5,6 +5,7 @@
 #include "quadtree_stratified.hpp"
 
 #include <omp.h>
+#include <algorithm>
 #include <deque>
 #include <iostream>
 #include <memory>
@@ -46,7 +47,11 @@ void run(const Options& o) {
   for (size_t i = 0; i < b.size(); ++i) source.get(i, b[i]);
   std::ofstream out(o.out);
   out.exceptions(std::ios::badbit | std::ios::failbit);
-  out << (o.paired_sampling ? "step,estimate,iid\n" : "step,estimate\n") << std::setprecision(17);
+  // Paired runs also record the hierarchy and the distances behind each estimate.
+  out << (o.paired_sampling ? "step,estimate,iid,replace,depth,layers,size_a,size_b,dist_layer,"
+                              "dist_iid,dist_replace\n"
+                            : "step,estimate\n")
+      << std::setprecision(17);
 
   // Bring only the A pages needed for the first window into memory.
   const size_t prefix_a =
@@ -65,11 +70,14 @@ void run(const Options& o) {
   e2lsh::ExactWindow qt_window;
   e2lsh::IidQuery qt_batch;
   std::mt19937_64 layer_rng(o.seed);
+  std::seed_seq replace_seed{o.seed, 7u, 2027u};
+  std::mt19937_64 replace_rng(replace_seed);
+  int qt_depth = 0;
   double scans_ms = 0;
   if (o.mode == "e2") {
     const size_t n = o.dual ? o.window + size_t(o.pin_outlier) : std::max(points.count, o.window);
     const Index::StaticA view = o.dual ? Index::StaticA{} : points;
-    e2 = std::make_unique<Index>(DIM, n, o.seed, view);
+    e2 = std::make_unique<Index>(DIM, n, o.seed, view, o.projections, o.diameter_depth);
   } else {
     seed_quadtree_rng(o.seed);
     const auto scan = Clock::now();
@@ -77,8 +85,8 @@ void run(const Options& o) {
     scans_ms = elapsed_ms(scan);
     if (!std::isfinite(diameter) || diameter <= 1e-4)
       throw std::runtime_error("invalid QuadTree diameter");
-    const int depth = calculate_quadtree_depth(diameter / 1e-4);
-    qt = std::make_unique<QuadTree>(DIM, 2 * diameter, depth);
+    qt_depth = calculate_quadtree_depth(diameter / 1e-4);
+    qt = std::make_unique<QuadTree>(DIM, 2 * diameter, qt_depth);
     if (o.paired_sampling) qt->enable_iid();
     CoordAccess coords;
     coords.A = points;
@@ -173,17 +181,32 @@ void run(const Options& o) {
     if (!std::isfinite(estimate) || estimate < 0) throw std::logic_error("invalid layer estimate");
     out << step << ',' << estimate;
     if (o.paired_sampling) {
+      const size_t dist_layer = e2 ? e2->layerDistances() : qt_batch.distinct();
       const double iid =
           e2 ? e2->queryImportance(o.budget)
              : sample_quadtree_flat(*qt, qt_batch, o.budget, qt_window.data(), DIM, nb);
       if (!std::isfinite(iid) || iid < 0) throw std::logic_error("invalid IID estimate");
-      out << ',' << iid;
+      const size_t dist_iid = e2 ? e2->importanceDistances() : qt_batch.distinct();
+      const double replace =
+          e2 ? e2->queryStratified(o.budget, false)
+             : sample_quadtree_stratified(*qt, qt_batch, replace_rng, o.budget, qt_window.data(),
+                                          DIM, nb, false);
+      if (!std::isfinite(replace) || replace < 0)
+        throw std::logic_error("invalid estimate without exact sums");
+      const size_t dist_replace = e2 ? e2->layerDistances() : qt_batch.distinct();
+      const auto layers = e2 ? e2->nonemptyLayers()
+                             : int(std::count_if(qt->layer_counts().begin(),
+                                                 qt->layer_counts().end(),
+                                                 [](int count) { return count > 0; }));
+      out << ',' << iid << ',' << replace << ',' << (e2 ? e2->depth() : qt_depth) << ',' << layers
+          << ',' << na << ',' << nb << ',' << dist_layer << ',' << dist_iid << ',' << dist_replace;
     }
     out << '\n';
     ++timing.queries;
   }
   out.close();
   if (!timing.queries || timing.init_ms <= 0) throw std::logic_error("incomplete run");
+  timing.depth = e2 ? e2->depth() : qt_depth;
   timing.save(o.timing);
 }
 }  // namespace
