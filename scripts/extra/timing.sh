@@ -1,6 +1,6 @@
 #!/bin/bash
 # Timing runs for one dataset: Tables 3-6, the accuracy-time curves, and the window sweep.
-# One benchmark thread at a time on a reserved six-core chiplet with SMT siblings idle.
+# One benchmark thread at a time. Reserve all cores that share its L3 cache.
 set -euo pipefail
 cd "$(dirname "${SLURM_SUBMIT_DIR:-$PWD}/x")"
 ds=$1
