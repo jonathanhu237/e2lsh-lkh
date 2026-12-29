@@ -65,8 +65,9 @@ It adds $D_t$ to the [cached clean sum](../queries.csv) for each query.
 
 Each new method, group, dataset and seed combination runs in a separate
 single-threaded process. Runs are sequential, with E2LSH4C followed by
-QT-LAYER for each seed. The original and clean controls reuse both
-[estimates](../queries.csv) and [timings](../timings.csv) from the paper.
+QT-LAYER for each seed. The original and clean controls reuse the
+[estimates](../queries.csv) of the paper. Their timings come from an earlier run of the
+paper experiments on the machine named below, not from [the current timings](../timings.csv).
 
 - `mare_pct` is the mean of $100|\widehat C_t-C_t^{\mathrm{aug}}|/C_t^{\mathrm{aug}}$
   over queries and the five equally weighted seeds. Lower values are better.

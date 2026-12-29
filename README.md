@@ -7,19 +7,30 @@ distance by sampling from first-collision layers.
 
 ## Environment
 
-- Windows 10 x64, Intel Core i7-11800H, 16 GB RAM, one thread per run
-- C++17, MinGW-w64 GCC 13.1.0 (`-O3 -march=native`), CMake 3.20+, Ninja
-- Python 3.12, NumPy 2.3.2, h5py 3.16.0
+The included measurements were collected on
 
-Run the commands in PowerShell at the repository root.
+- Ubuntu 26.04 x86-64, Intel Xeon E7-4820 v3, 499 GB RAM, one thread per run
+- C++17, GCC 15.2.0 (`-O3 -march=native`), CMake 3.20+, Ninja
+- Python 3.14, NumPy 2.5.5
 
-## Rebuild Tables 2–6 from the included measurements
+The timing runs reserved a whole CPU socket, so that no other process shared the L3 cache
+([whole_socket.sh](scripts/extra/whole_socket.sh)). Only the timings in `results/robustness/`
+come from another machine, which its README describes.
 
-Only Python is needed for this step.
+Run the commands at the repository root.
 
-```powershell
-python scripts/tables.py
-```
+## Rebuild the tables and figures from the included measurements
+
+The tables need only Python. The figures also need Matplotlib.
+
+| Part of the paper | Command | Measurements |
+| --- | --- | --- |
+| Tables 2, 3, and 4 | `python scripts/tables.py` | `results/queries.csv`, `results/timings.csv` |
+| Figures 3 and 4 | `python scripts/figures.py` | `results/accuracy_time/`, `results/window_size/` |
+| Table 2 (depth *L*), errors without exact sums, distances per query | `python scripts/extra/summary.py` | `results/sampling/` |
+| Accuracy numbers in the text, medians over five hierarchies | `python scripts/extra/claims.py` | `results/sampling/` |
+| Larger numbers of projections *K* | `python scripts/extra/projections_report.py` | `results/projections/` |
+| Additional outliers | [separate instructions](scripts/robustness/README.md) | `results/robustness/` |
 
 ## Prepare data and build
 
@@ -33,10 +44,10 @@ and decompress the two Fashion-MNIST image files.
 | [SIFT](https://ann-benchmarks.com/sift-128-euclidean.hdf5)                                                                                | `sift-128-euclidean.hdf5`                                                                      |
 | [GIST](https://ann-benchmarks.com/gist-960-euclidean.hdf5)                                                                                | `gist-960-euclidean.hdf5`                                                                      |
 
-```powershell
+```bash
 python -m pip install numpy==2.3.2 h5py==3.16.0
 python scripts/prepare.py
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel 4
 ```
 
@@ -44,7 +55,7 @@ cmake --build build --parallel 4
 
 Run all 19 scenarios and print the tables from the new measurements.
 
-```powershell
+```bash
 python scripts/run.py
 python scripts/tables.py runs
 ```
@@ -55,16 +66,38 @@ python scripts/tables.py runs
 
 To run a single dataset or scenario, use `text`, `fashion`, `sift`, or `gist`.
 The static scenarios are `clean` and `out`. The dual-dynamic scenarios are
-`dual` and `dual_out`. Table 6 uses `large` on Fashion-MNIST, SIFT, and GIST.
+`dual` and `dual_out`. The scenario `large` runs the largest window of Figure 4 on
+Fashion-MNIST, SIFT, and GIST.
 Each scenario is saved in `runs/<dataset>/<scenario>/`. Once all 19 scenarios
 are present, rerunning any of them also refreshes both combined files.
 
-```powershell
+```bash
 python scripts/prepare.py text
 python scripts/run.py text
 python scripts/run.py gist clean
 python scripts/run.py fashion large
 ```
+
+## Run the additional experiments
+
+Each script describes its arguments in its first lines.
+
+```bash
+# Errors with importance sampling and without exact sums, one task per run
+for k in $(seq 0 $(($(python scripts/extra/batch.py count) - 1))); do python scripts/extra/batch.py run $k; done
+# Window sizes (Figure 4), for fashion, sift, and gist
+python scripts/extra/window_sweep.py truth sift 1000   # once for every dataset and window
+python scripts/extra/window_sweep.py run sift
+# Number of projections
+python scripts/extra/projections.py list               # prints the number of tasks
+python scripts/extra/projections.py run 0
+python scripts/extra/projections.py time sift
+# Collect everything in runs/ into the CSV files of results/
+python scripts/extra/pack.py
+```
+
+`timing.sh DATASET` runs all timing experiments of one dataset in sequence, except the one with
+more projections.
 
 ## Accuracy vs. query time
 

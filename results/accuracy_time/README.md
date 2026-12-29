@@ -19,7 +19,7 @@ in the middle.
 | GIST | 500 | 17 | 29 | 75, 150, 300, 450, 600 |
 
 Each combination of dataset, budget, seed and algorithm runs in a separate
-single-threaded process. The 200 processes run sequentially. For each seed,
+single-threaded process. The 50 processes of a dataset run sequentially. For each seed,
 E2LSH4C runs first and QT-LAYER second. The experiment uses the exact
 distances in [the paper measurements](../queries.csv) after checking that
 the five seeds agree at every scheduled query. All estimates and query
@@ -46,6 +46,7 @@ times are measured anew, including at the middle budget.
 | [timings.csv](timings.csv) | 200 | Measured total query time and query count per process |
 | [points.csv](points.csv) | 40 | Five-seed mean time (ms/query) and MARE (%) per plotted point |
 
-Measurements were collected on Windows 10 x64 with an Intel Core i7-11800H,
-16 GB RAM and MinGW-w64 GCC 13.1.0 (`-O3 -march=native`). Query times depend
-on the host and system load.
+Measurements were collected on Ubuntu 26.04 with an Intel Xeon E7-4820 v3,
+499 GB RAM and GCC 15.2.0 (`-O3 -march=native`), with a whole CPU socket
+reserved for each dataset. Figure 3 of the paper shows the same points
+([figure](../figures/accuracy_time.pdf)).
