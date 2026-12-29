@@ -1,4 +1,4 @@
-"""Print every accuracy number that the text of Section 5 quotes, from runs/batch."""
+"""Print every accuracy number that the text of Section 5 quotes, from results/sampling."""
 from statistics import fmean, median
 import math
 import sys

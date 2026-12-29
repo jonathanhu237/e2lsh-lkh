@@ -1,10 +1,8 @@
-"""Vary the window size of the large dynamic set B, with A fixed (setup of Table 6).
+"""Vary the window size of the large dynamic set B, with A fixed (Figure 4 of the paper).
 
 `truth DS W` computes the exact distances, `run DS` measures both hierarchies one
 process at a time, and `report` prints errors, update times and query times.
 """
-import csv
-import json
 from pathlib import Path
 from statistics import fmean, median
 import subprocess
@@ -21,7 +19,7 @@ WINDOWS = {"fashion": (1000, 3000, 10000, 30000, 54000),
 
 def config(ds, w):
     folder, stem, dim, na, _, _, _, (w0, u0, budget) = DATA[ds]
-    # Keep Table 6 unchanged at its window, and use 60 queries elsewhere.
+    # The largest window keeps the interval of the `large` scenario of run.py. The others use 60 queries.
     u = u0 if w == w0 else (na - w) // 60
     data = Path("data") / folder
     return dim, budget, ["--a", data / "query_with_outlier.f32bin", "--b", data / f"{stem}.f32bin",
@@ -49,29 +47,30 @@ def run(ds):
                 print(name.name, flush=True)
 
 
-def report():
-    print("ds,w,method,queries,mare_pct,update_us_mean,update_us_median,query_ms,init_ms,peak_mib,depth")
+def report(out=sys.stdout):
+    """Print one row per dataset, window, and method from results/window_size."""
+    from pack import packed
+    truths, runs = packed("window_size/truth.csv", 2), packed("window_size/queries.csv", 4)
+    timings = packed("window_size/timings.csv", 3)
+    print("ds,w,method,queries,mare_pct,update_us_mean,update_us_median,query_ms,init_ms,peak_mib,depth", file=out)
     for ds, windows in WINDOWS.items():
         for w in windows:
-            with (OUT / f"{ds}-{w}-truth.csv").open() as f:
-                exact = {r["step"]: float(r["chamfer"]) for r in csv.DictReader(f)}
+            exact = {r["step"]: float(r["chamfer"]) for r in truths[ds, str(w)]}
             for method in ("e2", "qt"):
-                errors, stats = [], []
+                errors = []
                 for seed in SEEDS:
-                    name = OUT / f"{ds}-{w}-{method}-{seed}"
-                    with name.with_suffix(".csv").open() as f:
-                        rows = {r["step"]: float(r["estimate"]) for r in csv.DictReader(f)}
+                    rows = {r["step"]: float(r["estimate"]) for r in runs[ds, str(w), method, str(seed)]}
                     if rows.keys() != exact.keys():
-                        raise ValueError(f"wrong query steps in {name}")
+                        raise ValueError(f"wrong query steps in {ds}-{w}-{method}-{seed}")
                     errors.append(100 * fmean(abs(rows[s] - c) / c for s, c in exact.items()))
-                    stats.append(json.loads(name.with_suffix(".json").read_text()))
-                update = [1000 * s["update_ms_total"] / s["update_ops"] for s in stats]
+                stats = timings[ds, str(w), method]
+                mean = lambda field: fmean(float(s[field]) for s in stats)
+                update = [1000 * float(s["update_ms_total"]) / int(s["update_ops"]) for s in stats]
                 print(ds, w, method, len(exact), f"{fmean(errors):.4f}", f"{fmean(update):.4f}",
                       f"{median(update):.4f}",
-                      f"{fmean(s['query_ms_total'] / s['queries'] for s in stats):.4f}",
-                      f"{fmean(s['init_ms'] for s in stats):.3f}",
-                      f"{fmean(s['peak_mib'] for s in stats):.2f}", max(s["depth"] for s in stats),
-                      sep=",")
+                      f"{fmean(float(s['query_ms_total']) / int(s['queries']) for s in stats):.4f}",
+                      f"{mean('init_ms'):.3f}", f"{mean('peak_mib'):.2f}", max(int(s["depth"]) for s in stats),
+                      sep=",", file=out)
 
 
 if __name__ == "__main__":

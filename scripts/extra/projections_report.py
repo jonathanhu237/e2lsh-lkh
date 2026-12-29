@@ -1,8 +1,9 @@
-"""Compare the error of E2LSH4C for three choices of K, from runs/projections/accuracy.
+"""Compare the error of E2LSH4C for several choices of K, from results/projections.
 
 Prints one CSV row per setting and rule. `default` is K = ceil(ln(2n)) from
 results/queries.csv, `proof` and `submitted` are described in projections.py.
-`first` columns hold the errors in the logs of the first version, which are
+`update_us` is the mean update time, and the next two columns divide it by the time
+of the default K and divide the time of QT-LAYER by it. The `first` columns hold the errors in the logs of the first version, which are
 read from the `legacy` branch when it is available.
 """
 import csv
@@ -13,8 +14,9 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from projections import OUT, count
-from protocol import CASES, DATA, QUERY_FIELDS, ROOT, SEEDS
+from pack import packed
+from projections import count
+from protocol import CASES, DATA, QUERY_FIELDS, ROOT, SEEDS, TIMING_FIELDS
 from tables import read_rows
 
 LEGACY = dict(text="textemb", fashion="fashion", sift="sift", gist="gist")
@@ -36,7 +38,10 @@ def legacy(ds, case):
 
 def main():
     archive = read_rows(ROOT / "results/queries.csv", QUERY_FIELDS)
-    print("ds,case,rule,K,runs,depth,layer,iid,median5,first_layer,first_iid")
+    timings = read_rows(ROOT / "results/timings.csv", TIMING_FIELDS)
+    queries, stats = packed("projections/queries.csv", 4), packed("projections/timings.csv", 3)
+    per_step = lambda rows: fmean(1000 * float(r["update_ms_total"]) / int(r["update_ops"]) for r in rows)
+    print("ds,case,rule,K,runs,depth,layer,iid,median5,update_us,over_default,qt_over_it,first_layer,first_iid")
     for ds in DATA:
         for case in CASES[:4]:
             rows = {k[2:]: r for k, r in archive.items() if k[:2] == (ds, case)}
@@ -51,22 +56,24 @@ def main():
                 else:
                     layer, iid, depths, runs, K = {}, {}, set(), 0, count(ds, case, rule)
                     for seed in SEEDS:
-                        path = OUT / "accuracy" / f"{ds}-{case}-{rule}-{seed}"
-                        if not path.with_suffix(".json").exists():
-                            continue
-                        runs += 1
-                        with path.with_suffix(".csv").open() as f:
-                            for r in csv.DictReader(f):
-                                layer[str(seed), r["step"]] = float(r["estimate"])
-                                iid[str(seed), r["step"]] = float(r["iid"])
-                                depths.add(int(r["depth"]))
+                        group = queries.get((ds, case, rule, str(seed)), ())
+                        runs += bool(group)
+                        for r in group:
+                            layer[str(seed), r["step"]] = float(r["estimate"])
+                            iid[str(seed), r["step"]] = float(r["iid"])
+                            depths.add(int(r["depth"]))
                     if not runs:
                         continue
                     depth = f"{min(depths)}-{max(depths)}"
+                cost = ("", "", "")
+                own, qt = (per_step([timings[ds, case, m, str(s)] for s in SEEDS]) for m in ("e2", "qt"))
+                if rule == "default" or (ds, case, rule) in stats:
+                    step = own if rule == "default" else per_step(stats[ds, case, rule])
+                    cost = f"{step:.2f}", f"{step / own:.2f}", f"{qt / step:.2f}"
                 med = ""
                 if runs == 5:
                     med = f"{100 * fmean(abs(median(layer[str(s), t] for s in SEEDS) - c) / c for t, c in truth.items()):.3f}"
-                print(ds, case, rule, K, runs, depth, f"{mare(layer):.3f}", f"{mare(iid):.3f}", med,
+                print(ds, case, rule, K, runs, depth, f"{mare(layer):.3f}", f"{mare(iid):.3f}", med, *cost,
                       *(first if rule == "original" else ("", "")), sep=",")
 
 

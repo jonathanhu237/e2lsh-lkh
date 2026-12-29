@@ -149,11 +149,11 @@ def report(directory):
     labels = ["Scenario", "Dataset"]
     names = [METHODS[m] for m in ("e2", "qt", "uniform", "brute")]
     table("Table 3. Mean absolute relative error (%)", labels + [METHODS[m] for m in QUERY_FIELDS[5:]], errors)
-    table("Table 4. Initialization and peak working set", labels +
+    table("Table 4, part 1. Initialization time and peak memory", labels +
           [f"{m} {unit}" for unit in ("init (ms)", "peak (MiB)") for m in names], memory)
-    table("Table 5. Update and query times", labels +
+    table("Table 4, part 2. Update and query times", labels +
           [f"{m} {unit}" for unit in ("update (us/step)", "query (ms)") for m in names], speed)
-    table("Table 6. Large active sets", ["Dataset", "Size A", "N_B", "w", "u", "T", "Method",
+    table("Largest windows", ["Dataset", "Size A", "N_B", "w", "u", "T", "Method",
           "MARE (%)", "Init (ms)", "Peak (MiB)", "Update (us/step)", "Query (ms)"], large)
 
 
