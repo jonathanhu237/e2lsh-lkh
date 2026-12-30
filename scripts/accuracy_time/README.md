@@ -9,6 +9,13 @@ python -m pip install matplotlib==3.10.6
 python scripts/accuracy_time/plot.py results/accuracy_time
 ```
 
+To print the 95th percentiles of the error in Figure 3 of the paper, and the smallest budget
+that reaches each error target, run
+
+```powershell
+python scripts/accuracy_time/targets.py
+```
+
 ## Measure and plot
 
 Follow [Prepare data and build](../../README.md#prepare-data-and-build) once.

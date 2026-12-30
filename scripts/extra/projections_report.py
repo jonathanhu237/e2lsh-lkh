@@ -2,9 +2,9 @@
 
 Prints one CSV row per setting and rule. `default` is K = ceil(ln(2n)) from
 results/queries.csv, `proof` and `submitted` are described in projections.py.
-`update_us` is the mean update time, and the next two columns divide it by the time
-of the default K and divide the time of QT-LAYER by it. The `first` columns hold the errors in the logs of the first version, which are
-read from the `legacy` branch when it is available.
+`update_us` is the mean update time. The next two columns divide it by the time of the
+default K, and divide the time of QT-LAYER by it. The `first` columns hold the errors in
+the logs of the first version, which are read from the `legacy` branch when it is available.
 """
 import csv
 from pathlib import Path
@@ -51,10 +51,10 @@ def main():
             for rule in ("default", "depth", "submitted", "original", "proof"):
                 if rule == "default":
                     layer = {k: float(r["e2"]) for k, r in rows.items()}
-                    iid, depth, K = {k: float(r["e2_is"]) for k, r in rows.items()}, "", ""
+                    iid, depth = {k: float(r["e2_is"]) for k, r in rows.items()}, ""
                     runs = 5
                 else:
-                    layer, iid, depths, runs, K = {}, {}, set(), 0, count(ds, case, rule)
+                    layer, iid, depths, runs = {}, {}, set(), 0
                     for seed in SEEDS:
                         group = queries.get((ds, case, rule, str(seed)), ())
                         runs += bool(group)
@@ -73,7 +73,7 @@ def main():
                 med = ""
                 if runs == 5:
                     med = f"{100 * fmean(abs(median(layer[str(s), t] for s in SEEDS) - c) / c for t, c in truth.items()):.3f}"
-                print(ds, case, rule, K, runs, depth, f"{mare(layer):.3f}", f"{mare(iid):.3f}", med, *cost,
+                print(ds, case, rule, count(ds, case, rule), runs, depth, f"{mare(layer):.3f}", f"{mare(iid):.3f}", med, *cost,
                       *(first if rule == "original" else ("", "")), sep=",")
 
 

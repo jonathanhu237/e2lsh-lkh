@@ -1,4 +1,4 @@
-"""Dataset sizes and query schedules from Tables 2 and 6."""
+"""Dataset sizes and query schedules from Table 2 and Section 5.4."""
 
 from pathlib import Path
 

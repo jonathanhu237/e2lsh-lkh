@@ -33,6 +33,8 @@ def size(ds, case):
 
 
 def count(ds, case, rule):
+    if rule in ("default", "depth"):
+        return math.ceil(math.log(2 * size(ds, case)))
     if rule == "proof":
         return math.ceil((2 * math.log(size(ds, case)) + math.log(16)) / C)
     return 98 if case.startswith("dual") else SUBMITTED[ds]

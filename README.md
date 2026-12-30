@@ -11,7 +11,7 @@ The included measurements were collected on
 
 - Ubuntu 26.04 x86-64, Intel Xeon E7-4820 v3, 499 GB RAM, one thread per run
 - C++17, GCC 15.2.0 (`-O3 -march=native`), CMake 3.20+, Ninja
-- Python 3.14, NumPy 2.5.5
+- Python 3.14, NumPy 2.5.5 (NumPy 2.3.2, which the setup below installs, gives the same errors)
 
 The timing runs reserved a whole CPU socket, so that no other process shared the L3 cache
 ([whole_socket.sh](scripts/extra/whole_socket.sh)). Only the timings in `results/robustness/`
@@ -27,6 +27,7 @@ The tables need only Python. The figures also need Matplotlib.
 | --- | --- | --- |
 | Tables 2, 3, and 4 | `python scripts/tables.py` | `results/queries.csv`, `results/timings.csv` |
 | Figures 3 and 4 | `python scripts/figures.py` | `results/accuracy_time/`, `results/window_size/` |
+| Error targets of Figure 3 | `python scripts/accuracy_time/targets.py` | `results/accuracy_time/` |
 | Table 2 (depth *L*), errors without exact sums, distances per query | `python scripts/extra/summary.py` | `results/sampling/` |
 | Accuracy numbers in the text, medians over five hierarchies | `python scripts/extra/claims.py` | `results/sampling/` |
 | Larger numbers of projections *K* | `python scripts/extra/projections_report.py` | `results/projections/` |
@@ -92,8 +93,15 @@ python scripts/extra/window_sweep.py run sift
 python scripts/extra/projections.py list               # prints the number of tasks
 python scripts/extra/projections.py run 0
 python scripts/extra/projections.py time sift
-# Collect everything in runs/ into the CSV files of results/
-python scripts/extra/pack.py
+```
+
+To replace the CSV files in `results/`, first complete the runs for all datasets, tasks, and
+windows, including `run.py` and the accuracy-time experiment. Give the accuracy-time runs one folder per dataset with
+`python scripts/accuracy_time/experiment.py --datasets sift --tag sift`, and likewise for the
+other datasets. Then run
+
+```bash
+python scripts/extra/pack.py   # overwrites results/, except results/robustness
 ```
 
 `timing.sh DATASET` runs all timing experiments of one dataset in sequence, except the one with

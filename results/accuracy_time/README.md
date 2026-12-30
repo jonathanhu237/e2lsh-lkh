@@ -29,9 +29,10 @@ times are measured anew, including at the middle budget.
 
 - **Horizontal axis.** For each run, divide the C++ query timer total in
   milliseconds by the number of queries. Average these per-query times
-  equally over the five seeds. The timer covers the estimator call only.
-  It excludes initialization, updates, input and output, and exact distance
-  computation. The axis uses a logarithmic scale.
+  equally over the five seeds. The timer covers the estimator call only,
+  including the exact nearest-neighbor distances of the sampled points.
+  It excludes initialization, updates, input and output, and the computation
+  of the exact Chamfer distance. The axis uses a logarithmic scale.
 - **Vertical axis.** At each query compute $100\,|\hat C-C|/C$, where
   $C$ is the exact directed Chamfer distance. Average over the scheduled
   queries in each run, then average equally over seeds. Lower MARE means
@@ -48,5 +49,11 @@ times are measured anew, including at the middle budget.
 
 Measurements were collected on Ubuntu 26.04 with an Intel Xeon E7-4820 v3,
 499 GB RAM and GCC 15.2.0 (`-O3 -march=native`), with a whole CPU socket
-reserved for each dataset. Figure 3 of the paper shows the same points
-([figure](../figures/accuracy_time.pdf)).
+reserved for each dataset.
+
+## Figure 3 of the paper
+
+[Figure 3](../figures/accuracy_time.pdf) uses the same runs and query times on linear axes.
+Its vertical axis is the 95th percentile of the error over all queries of the five runs instead
+of the MARE. [targets.py](../../scripts/accuracy_time/targets.py) prints these percentiles, and
+the smallest sampling budget of each method that reaches a given error target.

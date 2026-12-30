@@ -1,5 +1,5 @@
 #!/bin/bash
-# Timing runs for one dataset: Tables 3-6, the accuracy-time curves, and the window sweep.
+# Timing runs for one dataset: Tables 3 and 4, the accuracy-time curves, and the window sweep.
 # One benchmark thread at a time. Reserve all cores that share its L3 cache.
 set -euo pipefail
 cd "$(dirname "${SLURM_SUBMIT_DIR:-$PWD}/x")"

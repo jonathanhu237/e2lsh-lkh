@@ -13,6 +13,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 
+from accuracy_time.targets import curves
 from protocol import ROOT
 from tables import NAMES
 
@@ -39,19 +40,18 @@ def save(fig, name):
     plt.close(fig)
 
 
-def accuracy_time(path):
-    curves = defaultdict(list)
-    with path.open() as f:
-        for r in csv.DictReader(f):
-            curves[r["ds"], r["method"]].append((float(r["query_ms"]), float(r["mare_pct"])))
+def accuracy_time():
+    data = curves()
     fig, axes = plt.subplots(1, 4, figsize=(7.0, 1.45))
     for ax, ds in zip(axes, NAMES):
         for m, style in STYLE.items():
-            ax.plot(*zip(*curves[ds, m]), **style)
+            _, times, errors = zip(*data[ds, m])
+            ax.plot(times, errors, **style)
         panel(ax, NAMES[ds], "Query time (ms)")
-        ax.set_ylim(bottom=0)
+        ax.set_ylim(0, 7)
+        ax.set_yticks((0, 2, 4, 6))
         ax.set_xlim(left=0)
-    axes[0].set_ylabel("MARE (%)", labelpad=2)
+    axes[0].set_ylabel("95% error (%)", labelpad=2)
     fig.legend(*axes[0].get_legend_handles_labels(), loc="upper center", ncol=2, frameon=False,
                bbox_to_anchor=(.5, 1.03), handlelength=2.4, columnspacing=1.6)
     fig.subplots_adjust(left=.055, right=.995, bottom=.235, top=.79, wspace=.22)
@@ -94,5 +94,5 @@ def window_size(path):
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    accuracy_time(ROOT / "results/accuracy_time/points.csv")
+    accuracy_time()
     window_size(ROOT / "results/window_size/summary.csv")
